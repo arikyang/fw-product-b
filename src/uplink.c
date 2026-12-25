@@ -1,6 +1,6 @@
 #include "arq.h"
 #include "bsp.h"
-#include "bytes.h"
+#include "bytepack.h"
 #include "crc16.h"
 #include "uplink.h"
 
@@ -31,11 +31,11 @@ void uplink_step(void)
     uint8_t p[PKT_LEN];
     p[0] = 0x5A;
     p[1] = 8;
-    put16(p + 2, r->seq);
-    put16(p + 4, r->min);
-    put16(p + 6, r->max);
-    put16(p + 8, r->avg);
-    uint16_t c = crc16_ccitt(p + 1, 9);     /* length byte through payload end */
+    bytes_put_le(p + 2, r->seq, 2);
+    bytes_put_le(p + 4, r->min, 2);
+    bytes_put_le(p + 6, r->max, 2);
+    bytes_put_le(p + 8, r->avg, 2);
+    uint16_t c = (uint16_t)crc16_calc(&CRC16_CCITT_FALSE, p + 1, 9);     /* length byte through payload end */
     p[10] = (uint8_t)(c >> 8);
     p[11] = (uint8_t)c;
     link_send(p, PKT_LEN);

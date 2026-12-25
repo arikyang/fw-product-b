@@ -18,7 +18,7 @@
  */
 #include "config.h"
 #include "bsp.h"
-#include "bytes.h"
+#include "bytepack.h"
 #include "crc16.h"
 
 #define REC_LEN  14
@@ -38,16 +38,16 @@ static void encode(uint8_t r[REC_LEN], uint32_t seq)
 {
     r[0] = 'C';
     r[1] = 'F';
-    put32(r + 2, seq);
-    put16(r + 6, (uint16_t)vals[CFG_PERIOD]);
+    bytes_put_le(r + 2, seq, 4);
+    bytes_put_le(r + 6, (uint32_t)vals[CFG_PERIOD], 2);
     r[8] = (uint8_t)vals[CFG_WINDOW];
-    put16(r + 9, (uint16_t)vals[CFG_GAIN]);
+    bytes_put_le(r + 9, (uint32_t)vals[CFG_GAIN], 2);
     /* CRC is linear in the pad byte, so at most one pad value gives 0xFFFF. */
     for (unsigned pad = 0; pad < 256u; pad++) {
         r[11] = (uint8_t)pad;
-        uint16_t c = crc16_ccitt(r, BODY_LEN);
+        uint16_t c = (uint16_t)crc16_calc(&CRC16_CCITT_FALSE, r, BODY_LEN);
         if (c != 0xFFFFu) {
-            put16(r + CRC_OFF, c);
+            bytes_put_le(r + CRC_OFF, c, 2);
             return;
         }
     }
@@ -58,15 +58,15 @@ static int decode(int page, int32_t out[CFG_COUNT], uint32_t *seq)
     uint8_t r[REC_LEN];
     cfg_read(page, 0, r, REC_LEN);
     if (r[0] != 'C' || r[1] != 'F') return 0;
-    uint16_t stored = get16(r + CRC_OFF);
-    if (stored == 0xFFFFu || stored != crc16_ccitt(r, BODY_LEN)) return 0;
-    out[CFG_PERIOD] = get16(r + 6);
+    uint16_t stored = (uint16_t)bytes_get_le(r + CRC_OFF, 2);
+    if (stored == 0xFFFFu || stored != crc16_calc(&CRC16_CCITT_FALSE, r, BODY_LEN)) return 0;
+    out[CFG_PERIOD] = (int32_t)bytes_get_le(r + 6, 2);
     out[CFG_WINDOW] = r[8];
-    out[CFG_GAIN]   = get16(r + 9);
+    out[CFG_GAIN]   = (int32_t)bytes_get_le(r + 9, 2);
     for (int i = 0; i < CFG_COUNT; i++) {
         if (out[i] < mins[i] || out[i] > maxs[i]) return 0;
     }
-    *seq = get32(r + 2);
+    *seq = bytes_get_le(r + 2, 4);
     return 1;
 }
 
