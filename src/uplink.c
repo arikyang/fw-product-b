@@ -2,11 +2,13 @@
 #include "bsp.h"
 #include "bytepack.h"
 #include "crc16.h"
+#include "frame.h"
 #include "uplink.h"
 
 #define QCAP     16u
 #define SENDS    4u         /* first transmission plus 3 resends */
-#define PKT_LEN  12u
+#define PAY_LEN  8u
+#define PKT_LEN  (PAY_LEN + FRAME_OVERHEAD)
 
 typedef struct { uint16_t seq, min, max, avg; } rec_t;
 
@@ -28,16 +30,13 @@ void uplink_step(void)
 {
     if (!arq_step(&snd, time_ms(), ack_src, NULL)) return;
     const rec_t *r = arq_front(&snd);
+    uint8_t pay[PAY_LEN];
     uint8_t p[PKT_LEN];
-    p[0] = 0x5A;
-    p[1] = 8;
-    bytes_put_le(p + 2, r->seq, 2);
-    bytes_put_le(p + 4, r->min, 2);
-    bytes_put_le(p + 6, r->max, 2);
-    bytes_put_le(p + 8, r->avg, 2);
-    uint16_t c = (uint16_t)crc16_calc(&CRC16_CCITT_FALSE, p + 1, 9);     /* length byte through payload end */
-    p[10] = (uint8_t)(c >> 8);
-    p[11] = (uint8_t)c;
+    bytes_put_le(pay + 0, r->seq, 2);
+    bytes_put_le(pay + 2, r->min, 2);
+    bytes_put_le(pay + 4, r->max, 2);
+    bytes_put_le(pay + 6, r->avg, 2);
+    (void)frame_build(p, sizeof p, 0x5A, pay, PAY_LEN, &CRC16_CCITT_FALSE);   /* header, length, payload, CRC big endian */
     link_send(p, PKT_LEN);
 }
 
