@@ -3,8 +3,10 @@
 #include <string.h>
 #include "bsp.h"
 #include "cmdline.h"
+#include "changelog.h"
 #include "config.h"
 #include "console.h"
+#include "heartbeat.h"
 #include "sampler.h"
 #include "uplink.h"
 
@@ -16,7 +18,7 @@ static cmdline_t cl = { line, LINE_MAX, 0u, CMDLINE_STICKY_OVERFLOW, 0u };
 
 static void out(const char *s) { con_write(s, strlen(s)); }
 
-static void out_u32(uint32_t v)
+void console_put_u32(uint32_t v)
 {
     char t[10];
     char b[10];
@@ -28,6 +30,8 @@ static void out_u32(uint32_t v)
     for (size_t i = 0; i < n; i++) b[i] = t[n - 1 - i];
     con_write(b, n);
 }
+
+static void out_u32(uint32_t v) { console_put_u32(v); }
 
 /* Optional single sign, then decimal digits only. Returns 0 on a format error. */
 static int parse_value(const char *s, size_t n, int64_t *out_v)
@@ -65,6 +69,7 @@ static void run_line(const char *s, size_t n)
             return;
         }
         if (config_set(id, (int32_t)v) != 0) { out("ERR value\n"); return; }
+        changelog_add(id, (int32_t)v);
         sampler_config_changed(id);
         out("OK\n");
     } else if (cmdline_is_word(&t[0], "stats")) {
@@ -74,6 +79,27 @@ static void run_line(const char *s, size_t n)
         out(" lost=");
         out_u32(uplink_lost());
         out("\n");
+    } else if (cmdline_is_word(&t[0], "log")) {
+        if (ntok != 1) { out("ERR args\n"); return; }
+        int id;
+        int32_t v;
+        if (!changelog_take(&id, &v)) { out("empty\n"); return; }
+        do {
+            out(config_name(id));
+            out("=");
+            out_u32((uint32_t)v);
+            out("\n");
+        } while (changelog_take(&id, &v));
+    } else if (cmdline_is_word(&t[0], "beat")) {
+        if (ntok != 2) { out("ERR args\n"); return; }
+        int64_t v;
+        if (!parse_value(t[1].p, t[1].n, &v) ||
+            (v != 0 && (v < HEARTBEAT_MIN_MS || v > HEARTBEAT_MAX_MS))) {
+            out("ERR value\n");
+            return;
+        }
+        heartbeat_set((uint32_t)v);
+        out("OK\n");
     } else {
         out("ERR unknown\n");
     }
